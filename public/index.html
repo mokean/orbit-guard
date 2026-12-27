@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OrbitGuard — Policy-Enforced AI Agent Smart Wallet on Stellar</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b31;
+      --panel-2: #192340;
+      --border: #28355c;
+      --text: #e6ecf8;
+      --muted: #93a3c7;
+      --accent: #5eead4;
+      --accent-2: #60a5fa;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #172a45; color: var(--accent); border: 1px solid #23476b; }
+    .badge.paused { background: #3b1720; color: var(--bad); border-color: #6b2333; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; word-break: break-all; }
+    .two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; }
+    @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
+    h2 { font-size: 1.05rem; margin: 0 0 12px; color: var(--accent-2); }
+    .endpoint { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .endpoint-title { font-weight: 600; font-size: 0.95rem; }
+    .endpoint-desc { color: var(--muted); font-size: 0.82rem; }
+    button {
+      background: var(--accent-2); color: #081022; border: none; border-radius: 8px;
+      padding: 8px 14px; font-weight: 700; cursor: pointer; font-size: 0.84rem; white-space: nowrap;
+    }
+    button:hover { filter: brightness(1.08); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.danger { background: var(--bad); color: #19070a; }
+    button.secondary { background: #26355c; color: var(--text); }
+    pre {
+      background: #070b16; border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; overflow: auto; font-size: 0.8rem; max-height: 400px; margin: 0;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .tx-row { border-top: 1px solid var(--border); padding: 9px 0; font-size: 0.84rem; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .pill-ok { color: var(--ok); font-weight: 600; }
+    .pill-bad { color: var(--bad); font-weight: 600; }
+    .note { background: #16203a; border-left: 3px solid var(--warn); padding: 10px 12px; border-radius: 6px; font-size: 0.84rem; color: var(--muted); margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>OrbitGuard</h1>
+        <div class="sub">Policy-Enforced Soroban Smart Wallet for AI Agent HTTP 402 (MPP / x402) Payments</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span class="badge" id="netBadge">Stellar Testnet · Protocol 30</span>
+        <span class="badge" id="pauseBadge">ACTIVE</span>
+        <button class="secondary" onclick="refreshStatus()">Refresh On-Chain</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card"><div class="label">Vault Balance</div><div class="val" id="vaultBal">—</div></div>
+      <div class="card"><div class="label">24h Remaining Budget</div><div class="val" id="remBudget">—</div><div class="endpoint-desc" id="dailyCapSub"></div></div>
+      <div class="card"><div class="label">Per-Tx Cap</div><div class="val" id="perTxCap">—</div></div>
+      <div class="card"><div class="label">On-Chain Receipts</div><div class="val" id="totalTxs">—</div><div class="endpoint-desc" id="totalSpentSub"></div></div>
+    </div>
+
+    <div id="setupNote" class="note">Connecting to Stellar Testnet. On a fresh clone the server creates your own Friendbot-funded Testnet vault automatically (about 20-40 seconds); this panel updates when it is ready.</div>
+    <div id="readOnlyNote" class="note" style="display:none;">
+      Running in <strong>read-only verification mode</strong> (no local testnet keys in <code>.env.local</code>). All on-chain policy values and proof transactions below are live from Stellar Testnet. To execute new interactive payments from your machine, run <code>npm run deploy:testnet</code> to spin up throwaway Friendbot-funded keys.
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <h2>Autonomous Agent HTTP 402 Scenarios</h2>
+        <div id="endpoints"></div>
+        <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <button id="pauseBtn" class="danger" onclick="togglePause()">Toggle Emergency Kill Switch</button>
+          <button id="resetBtn" class="secondary" onclick="resetVault()">Reset: Deploy Fresh Vault</button>
+          <span class="endpoint-desc" id="contractLinkWrap"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live HTTP 402 &amp; Soroban Execution Trace</h2>
+        <pre id="traceOut">Click any paid endpoint to watch the agent negotiate HTTP 402 -&gt; Soroban OrbitGuard policy check -&gt; on-chain settlement (or policy rejection).</pre>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px;">
+      <h2>Your Local Testnet Vault (setup transactions)</h2>
+      <div id="localSteps">Loading...</div>
+    </div>
+
+    <div class="card" style="margin-top:18px;">
+      <h2>Documented Proof Deployment (Stellar Testnet)</h2>
+      <div class="endpoint-desc" id="proofContract"></div>
+      <div id="proofTxs">Loading...</div>
+    </div>
+  </div>
+
+  <script>
+    let currentStatus = null;
+
+    let statusTimer = null;
+
+    async function refreshStatus() {
+      let s;
+      try {
+        const res = await fetch('/api/status');
+        s = await res.json();
+        if (!res.ok || !s.policy) throw new Error(s.error || 'not ready');
+      } catch (e) {
+        document.getElementById('setupNote').style.display = 'block';
+        clearTimeout(statusTimer);
+        statusTimer = setTimeout(refreshStatus, 2500);
+        return;
+      }
+      document.getElementById('setupNote').style.display = 'none';
+      currentStatus = s;
+
+      document.getElementById('vaultBal').textContent = s.vaultBalanceXlm + ' XLM';
+      document.getElementById('remBudget').textContent = s.remainingBudgetXlm + ' XLM';
+      document.getElementById('dailyCapSub').textContent = 'of ' + s.policy.dailyLimitXlm + ' XLM daily limit (' + s.spendWindow.spentXlm + ' used)';
+      document.getElementById('perTxCap').textContent = s.policy.maxPerTxXlm + ' XLM';
+      document.getElementById('totalTxs').textContent = String(s.totalTxCount);
+      document.getElementById('totalSpentSub').textContent = s.totalSpentXlm + ' XLM lifetime paid';
+
+      const pb = document.getElementById('pauseBadge');
+      pb.textContent = s.policy.paused ? 'PAUSED (KILL SWITCH)' : 'ACTIVE';
+      pb.className = s.policy.paused ? 'badge paused' : 'badge';
+
+      const ro = document.getElementById('readOnlyNote');
+      ro.style.display = s.localSigners.agentConfigured ? 'none' : 'block';
+      if (!s.localSigners.agentConfigured) {
+        ro.innerHTML = 'Running in <strong>read-only mode</strong> against the documented proof deployment.' +
+          (s.setupError ? ' Automatic vault creation failed: <span class="mono"></span>' : '') +
+          ' Click <strong>Reset: Deploy Fresh Vault</strong> to retry creating an interactive Testnet vault.';
+        if (s.setupError) ro.querySelector('.mono').textContent = s.setupError;
+      }
+      document.getElementById('pauseBtn').disabled = !s.localSigners.ownerConfigured;
+      document.getElementById('pauseBtn').textContent = s.policy.paused ? 'Resume Agent Wallet (Owner)' : 'Freeze Agent Wallet (Kill Switch)';
+
+      document.getElementById('contractLinkWrap').innerHTML =
+        'Contract: <a class="mono" target="_blank" href="' + s.explorerContractUrl + '">' + s.contractId + '</a>';
+
+      const epEl = document.getElementById('endpoints');
+      epEl.innerHTML = '';
+      for (const ep of s.endpoints) {
+        const div = document.createElement('div');
+        div.className = 'endpoint';
+        div.innerHTML =
+          '<div><div class="endpoint-title">' + ep.title + ' <span class="mono">(' + ep.amountXlm + ' XLM)</span></div>' +
+          '<div class="endpoint-desc">' + ep.description + '</div></div>' +
+          '<button ' + (s.localSigners.agentConfigured ? '' : 'disabled') + ' onclick="runAgent(\'' + ep.path + '\')">Run Agent</button>';
+        epEl.appendChild(div);
+      }
+
+      const rowHtml = (t) =>
+          '<div class="tx-row"><div><strong>' + t.label + '</strong>' +
+          (t.resource ? ' · <span class="mono">' + t.resource + '</span>' : '') + '</div>' +
+          '<div><a class="mono" target="_blank" href="https://stellar.expert/explorer/testnet/tx/' + t.txHash + '">' +
+          t.txHash.slice(0, 16) + '...' + t.txHash.slice(-8) + '</a></div></div>';
+
+      const localEl = document.getElementById('localSteps');
+      localEl.innerHTML = (s.localVaultSteps && s.localVaultSteps.length)
+        ? s.localVaultSteps.map(rowHtml).join('')
+        : 'No local vault setup transactions (using keys from .env.local or read-only mode).';
+
+      const pd = s.proofDeployment;
+      document.getElementById('proofContract').innerHTML = pd
+        ? 'Contract: <a class="mono" target="_blank" href="' + pd.explorerContractUrl + '">' + pd.contractId + '</a> · WASM hash <span class="mono">' + pd.wasmHash + '</span>'
+        : '';
+      const txEl = document.getElementById('proofTxs');
+      const proofList = pd ? pd.proofTransactions : [];
+      if (!proofList.length) {
+        txEl.textContent = 'No proof transactions recorded yet.';
+      } else {
+        txEl.innerHTML = proofList.map(t =>
+          '<div class="tx-row"><div><strong>' + t.label + '</strong>' +
+          (t.resource ? ' · <span class="mono">' + t.resource + '</span>' : '') + '</div>' +
+          '<div><a class="mono" target="_blank" href="https://stellar.expert/explorer/testnet/tx/' + t.txHash + '">' +
+          t.txHash.slice(0, 16) + '...' + t.txHash.slice(-8) + '</a></div></div>'
+        ).join('');
+      }
+    }
+
+    async function runAgent(endpoint) {
+      const out = document.getElementById('traceOut');
+      out.textContent = 'Agent calling ' + endpoint + ' ...\n1) Requesting resource -> expecting HTTP 402\n2) Submitting OrbitGuard.pay_402 on Stellar Testnet...';
+      const res = await fetch('/api/agent/call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint })
+      });
+      const data = await res.json();
+      out.textContent = JSON.stringify(data, null, 2);
+      await refreshStatus();
+    }
+
+    async function togglePause() {
+      if (!currentStatus) return;
+      const out = document.getElementById('traceOut');
+      const next = !currentStatus.policy.paused;
+      out.textContent = 'Owner submitting set_paused(' + next + ') on Stellar Testnet...';
+      const res = await fetch('/api/owner/pause', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused: next })
+      });
+      const data = await res.json();
+      out.textContent = JSON.stringify(data, null, 2);
+      await refreshStatus();
+    }
+
+    async function resetVault() {
+      const out = document.getElementById('traceOut');
+      const btn = document.getElementById('resetBtn');
+      btn.disabled = true;
+      out.textContent = 'Deploying a fresh Friendbot-funded Testnet vault (constructor sets the policy, then deposit + merchant allowlist)...';
+      try {
+        const res = await fetch('/api/vault/reset', { method: 'POST' });
+        const data = await res.json();
+        out.textContent = JSON.stringify(data, null, 2);
+      } catch (e) {
+        out.textContent = 'Reset failed: ' + e;
+      }
+      btn.disabled = false;
+      await refreshStatus();
+    }
+
+    refreshStatus();
+  </script>
+</body>
+</html>
