@@ -1,0 +1,93 @@
+{
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "contractId": "CBWSWTNO7PIBPH6Y7YSIKRRC4OBJPNAG74D7BFC3G3EZ7IOTW52YXRNS",
+  "wasmHash": "d127a273398cc0c26449f9db5bfcc3fb89fbb936c2fc2a2fad814857f80ed6dd",
+  "wasmSource": "committed-wasm-upload",
+  "tokenContractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "tokenSymbol": "XLM",
+  "tokenDecimals": 7,
+  "deployTxHash": "ac69260e69a4091275d715bda1df5555b2721887757800b05f386add29f7918b",
+  "uploadTxHash": "85ef695430adff57961c6a7c0059a87affba16eda2c6c306c95f9ecce6d5b8d3",
+  "ownerPublicKey": "GC2Z4DG2ZSUERPISGF3PT3H3ODKPR6RCSK6VNQ35EMUB3PBORJDWSHK7",
+  "agentPublicKey": "GCXURIUPXPJLAVQ4NSLTGHA2KIYU67ENYC2YEAXSICULXZDLN6K4DL2N",
+  "merchantPublicKey": "GBWEDHE4XAEXDIFSA6RK6C3OO5XSF7ZZXWAUWAVLKOMTOO7V5ZYC3LV6",
+  "rogueMerchantPublicKey": "GCPQ5FPPAVWTVLPIACXG2MTC2S7CSVSJJIV4VO56L5U3CTBMGSLZFI6F",
+  "deployedAt": "2026-12-27T08:39:22.557Z",
+  "createdAt": "2026-12-27T08:39:12.048Z",
+  "steps": [
+    {
+      "label": "Upload orbit_guard.wasm",
+      "txHash": "85ef695430adff57961c6a7c0059a87affba16eda2c6c306c95f9ecce6d5b8d3",
+      "outcome": "SUCCESS"
+    },
+    {
+      "label": "Deploy OrbitGuard (constructor sets owner, agent, token, limits)",
+      "txHash": "ac69260e69a4091275d715bda1df5555b2721887757800b05f386add29f7918b",
+      "outcome": "SUCCESS"
+    },
+    {
+      "label": "Owner Deposit",
+      "txHash": "b986fae435f9674d90835bdaad4e158701c5ffe10e629b7037ff88833d5aa96d",
+      "amountStroops": "100000000",
+      "outcome": "SUCCESS"
+    },
+    {
+      "label": "Approve Merchant on Allowlist",
+      "txHash": "8a728c31f4ff805549848d0146284550f165cd6da11a469c4214965c9d6ecb5b",
+      "outcome": "SUCCESS"
+    }
+  ],
+  "policy": {
+    "maxPerTxStroops": "25000000",
+    "dailyLimitStroops": "50000000",
+    "windowSecs": 86400,
+    "depositStroops": "100000000"
+  },
+  "proofTransactions": [
+    {
+      "label": "Upload orbit_guard.wasm",
+      "txHash": "85ef695430adff57961c6a7c0059a87affba16eda2c6c306c95f9ecce6d5b8d3",
+      "outcome": "SUCCESS"
+    },
+    {
+      "label": "Deploy OrbitGuard (constructor sets owner, agent, token, limits)",
+      "txHash": "ac69260e69a4091275d715bda1df5555b2721887757800b05f386add29f7918b",
+      "outcome": "SUCCESS"
+    },
+    {
+      "label": "Owner Deposit",
+      "txHash": "b986fae435f9674d90835bdaad4e158701c5ffe10e629b7037ff88833d5aa96d",
+      "amountStroops": "100000000",
+      "outcome": "SUCCESS"
+    },
+    {
+      "label": "Approve Merchant on Allowlist",
+      "txHash": "8a728c31f4ff805549848d0146284550f165cd6da11a469c4214965c9d6ecb5b",
+      "outcome": "SUCCESS"
+    },
+    {
+      "label": "Agent HTTP 402 Payment (1 XLM)",
+      "txHash": "e0a06def7738c78080413d574176e7b43a1c6199a90bac25a7863f6b9e4d73a0",
+      "challengeId": "42ffa51393a39d41f5f83d95cef9c2002d41e5450e82e47640570512bfae6182",
+      "resource": "/api/v1/market-brief",
+      "amountStroops": "10000000",
+      "outcome": "PAID_ON_CHAIN"
+    },
+    {
+      "label": "Agent HTTP 402 Payment (1.5 XLM)",
+      "txHash": "b3284c4498d37f2f5e1b14fc97f5285110efc0adcaf6478a351d08ebc66980c0",
+      "challengeId": "197eb4c46f7ae422229ccbda4f6e15205b5a9f939102ceb768d62e564902b63c",
+      "resource": "/api/v1/risk-score",
+      "amountStroops": "15000000",
+      "outcome": "PAID_ON_CHAIN"
+    }
+  ],
+  "note": "Proof deployment with constructor-based setup (deployment + initialization are atomic). Committed wasm/orbit_guard.wasm sha256: d127a273398cc0c26449f9db5bfcc3fb89fbb936c2fc2a2fad814857f80ed6dd. Judges' fresh clones create their own vault automatically; this record is the documented proof.",
+  "superseded": {
+    "contractId": "CBOGXQGPPD7XFNTWZKOOFHZZYZMCBW4UCG6YZ6EA5R7CSEWCKLPQMETW",
+    "wasmHash": "a2e16ca7d4aabca260f8ee89324b010ba789e76d0a49379739249ac6fc12e900",
+    "reason": "Earlier deployment used a separate initialize call, which could be front-run. Replaced by the constructor-based contract."
+  }
+}
