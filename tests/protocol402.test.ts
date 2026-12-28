@@ -7,6 +7,9 @@ import {
   encodeWwwAuthenticate,
   parsePaymentProof,
   verifyReceiptAgainstChallenge,
+  challengeMatchesRequestedResource,
+  verifyPaymentTransaction,
+  consumeActiveChallenge,
 } from "../src/protocol402.js";
 import { parseContractError } from "../src/stellar.js";
 
@@ -122,5 +125,103 @@ describe("Soroban Contract Error Decoding & Formatting", () => {
     assert.equal(formatXlm(25_000_000n), "2.5");
     assert.equal(formatXlm(500_000n), "0.05");
     assert.equal(formatXlm(0n), "0");
+  });
+});
+
+describe("Payment proof binding (resource + transaction)", () => {
+  const merchant = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+  const token = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+  const vault = "CBWSWTNO7PIBPH6Y7YSIKRRC4OBJPNAG74D7BFC3G3EZ7IOTW52YXRNS";
+  const otherVault = "CALNAQEQENUZWZ6HOY2WTUAJGE4VA2OKHOZCFBT6ZOCNTNAWAQOZTQBY";
+  const brief = create402Challenge({
+    network: "testnet",
+    resource: "/api/v1/market-brief",
+    merchant,
+    tokenContractId: token,
+    amountStroops: "10000000",
+    description: "Brief",
+    nonce: "bind-1",
+  });
+  const payCall = [{ contractId: vault, functionName: "pay_402" }];
+  const receipt = (over: Record<string, unknown> = {}) => ({
+    challenge_id: brief.challengeId,
+    resource: brief.resource,
+    merchant,
+    token,
+    amount: "10000000",
+    ...over,
+  });
+
+  it("accepts a proof only on the endpoint that issued the challenge", () => {
+    assert.equal(challengeMatchesRequestedResource(brief, "/api/v1/market-brief"), true);
+    assert.equal(challengeMatchesRequestedResource(brief, "/api/v1/risk-score"), false);
+  });
+
+  it("rejects missing, failed, or unrelated payment transactions", () => {
+    assert.equal(verifyPaymentTransaction(null, brief, vault).ok, false);
+    assert.equal(verifyPaymentTransaction({ status: "NOT_FOUND", returnValue: null, invokedCalls: [] }, brief, vault).ok, false);
+    assert.equal(verifyPaymentTransaction({ status: "FAILED", returnValue: null, invokedCalls: payCall }, brief, vault).ok, false);
+    assert.equal(verifyPaymentTransaction({ status: "SUCCESS", returnValue: null, invokedCalls: payCall }, brief, vault).ok, false);
+    const other = { status: "SUCCESS", returnValue: receipt({ challenge_id: "f".repeat(64) }), invokedCalls: payCall };
+    assert.equal(verifyPaymentTransaction(other, brief, vault).ok, false);
+  });
+
+  it("accepts the successful pay_402 transaction for this challenge", () => {
+    const good = { status: "SUCCESS", returnValue: receipt(), invokedCalls: payCall };
+    assert.equal(verifyPaymentTransaction(good, brief, vault).ok, true);
+    const bytes = {
+      status: "SUCCESS",
+      returnValue: receipt({ challenge_id: Uint8Array.from(Buffer.from(brief.challengeId, "hex")), amount: 10000000n }),
+      invokedCalls: payCall,
+    };
+    assert.equal(verifyPaymentTransaction(bytes, brief, vault).ok, true);
+    const wrongResource = { status: "SUCCESS", returnValue: receipt({ resource: "/api/v1/risk-score" }), invokedCalls: payCall };
+    assert.equal(verifyPaymentTransaction(wrongResource, brief, vault).ok, false);
+  });
+
+  it("rejects a receipt-shaped result from a different contract or a different function", () => {
+    const foreign = { status: "SUCCESS", returnValue: receipt(), invokedCalls: [{ contractId: otherVault, functionName: "pay_402" }] };
+    const r1 = verifyPaymentTransaction(foreign, brief, vault);
+    assert.equal(r1.ok, false);
+    assert.match((r1 as { reason: string }).reason, /different contract/);
+
+    const readBack = { status: "SUCCESS", returnValue: receipt(), invokedCalls: [{ contractId: vault, functionName: "get_receipt" }] };
+    assert.equal(verifyPaymentTransaction(readBack, brief, vault).ok, false);
+
+    const noInvocation = { status: "SUCCESS", returnValue: receipt(), invokedCalls: [] };
+    assert.equal(verifyPaymentTransaction(noInvocation, brief, vault).ok, false);
+
+    const bundled = {
+      status: "SUCCESS",
+      returnValue: receipt(),
+      invokedCalls: [...payCall, { contractId: otherVault, functionName: "pay_402" }],
+    };
+    assert.equal(verifyPaymentTransaction(bundled, brief, vault).ok, false);
+  });
+
+  it("rejects a returned amount or token that does not match the challenge", () => {
+    const under = { status: "SUCCESS", returnValue: receipt({ amount: "9999999" }), invokedCalls: payCall };
+    const over = { status: "SUCCESS", returnValue: receipt({ amount: "15000000" }), invokedCalls: payCall };
+    const missing = { status: "SUCCESS", returnValue: receipt({ amount: undefined }), invokedCalls: payCall };
+    const wrongToken = { status: "SUCCESS", returnValue: receipt({ token: vault }), invokedCalls: payCall };
+    for (const tx of [under, over, missing, wrongToken]) {
+      assert.equal(verifyPaymentTransaction(tx, brief, vault).ok, false);
+    }
+  });
+
+  it("lets only one of several concurrent redemptions consume a challenge", async () => {
+    const store = new Map<string, typeof brief>([[brief.challengeId, brief]]);
+    // Simulate requests that all looked up the challenge before any of them finished verifying.
+    const seen = await Promise.all([1, 2, 3].map(async () => {
+      const c = store.get(brief.challengeId);
+      await new Promise((r) => setTimeout(r, 5));
+      return c;
+    }));
+    const results = seen.map((c) => consumeActiveChallenge(store, brief.challengeId, c));
+    assert.deepEqual(results, [true, false, false]);
+    assert.equal(store.has(brief.challengeId), false);
+    // A challenge cleared by a vault reset is not consumed either.
+    const reset = new Map<string, typeof brief>();
+    assert.equal(consumeActiveChallenge(reset, brief.challengeId, brief), false);
   });
 });
