@@ -17,6 +17,9 @@ import {
   encodeWwwAuthenticate,
   parsePaymentProof,
   verifyReceiptAgainstChallenge,
+  challengeMatchesRequestedResource,
+  verifyPaymentTransaction,
+  consumeActiveChallenge,
   type Payment402Challenge,
 } from "./protocol402.js";
 import { OrbitGuardClient } from "./stellar.js";
@@ -378,13 +381,32 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 402, { error: "Unknown or already consumed challengeId" });
           return;
         }
+        if (!challengeMatchesRequestedResource(challenge, paidSpec.path)) {
+          sendJson(res, 402, {
+            error: "Payment proof was issued for a different resource",
+            issuedFor: challenge.resource,
+            requested: paidSpec.path,
+          });
+          return;
+        }
+        const txCheck = await rt.client.getPaymentTransaction(proofHeader.txHash);
+        const txVerify = verifyPaymentTransaction(txCheck, challenge, rt.contractId);
+        if (!txVerify.ok) {
+          sendJson(res, 402, { error: txVerify.reason, challenge });
+          return;
+        }
         const receipt = await rt.client.getReceipt(proofHeader.challengeId);
         const check = verifyReceiptAgainstChallenge(challenge, receipt);
         if (!check.ok) {
           sendJson(res, 402, { error: check.reason, challenge });
           return;
         }
-        activeChallenges.delete(proofHeader.challengeId);
+        // Atomic re-check + consume: no await between here and the 200 response,
+        // so a second concurrent request with the same challengeId cannot also pass.
+        if (!consumeActiveChallenge(activeChallenges, proofHeader.challengeId, challenge)) {
+          sendJson(res, 402, { error: "Unknown or already consumed challengeId" });
+          return;
+        }
         sendJson(res, 200, {
           paid: true,
           txHash: proofHeader.txHash,

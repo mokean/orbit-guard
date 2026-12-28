@@ -1,7 +1,9 @@
 import {
   Address,
   Contract,
+  FeeBumpTransaction,
   Keypair,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -275,6 +277,33 @@ export class OrbitGuardClient {
     };
   }
 
+  /**
+   * Looks up a transaction by hash and returns its status, decoded return
+   * value, and the contract + function each InvokeHostFunction operation in
+   * the envelope calls.
+   */
+  async getPaymentTransaction(
+    txHash: string,
+  ): Promise<{ status: string; returnValue: unknown; invokedCalls: { contractId: string; functionName: string }[] } | null> {
+    if (!/^[0-9a-fA-F]{64}$/.test(txHash)) return null;
+    try {
+      const got = await this.server.getTransaction(txHash);
+      const status = String(got.status);
+      if (status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
+        return { status, returnValue: null, invokedCalls: [] };
+      }
+      const returnValue =
+        status === rpc.Api.GetTransactionStatus.SUCCESS && (got as any).returnValue
+          ? scValToNative((got as any).returnValue)
+          : null;
+      const envelope = (got as any).envelopeXdr;
+      const invokedCalls = envelope ? decodeInvokedContractCalls(envelope, this.networkPassphrase) : [];
+      return { status, returnValue, invokedCalls };
+    } catch {
+      return null;
+    }
+  }
+
   async getSnapshot(): Promise<VaultSnapshot> {
     const [policy, spendWindow, remainingBudget, vaultBalance, merchants, totals] = await Promise.all([
       this.getPolicy(),
@@ -346,4 +375,74 @@ export class OrbitGuardClient {
       nativeToScVal(BigInt(windowSecs), { type: "u64" }),
     ]);
   }
+}
+
+/**
+ * Decodes the top-level contract invocations of a transaction envelope.
+ * Handles classic TransactionEnvelope objects from Soroban RPC, fee-bump
+ * envelopes (inner transaction is inspected) and base64 XDR strings.
+ */
+export function decodeInvokedContractCalls(
+  envelope: unknown,
+  networkPassphrase: string,
+): { contractId: string; functionName: string }[] {
+  const out: { contractId: string; functionName: string }[] = [];
+  try {
+    const b64 = typeof envelope === "string" ? envelope : (envelope as any).toXDR("base64");
+    let parsed: any = TransactionBuilder.fromXdr(b64, networkPassphrase);
+    if (parsed instanceof FeeBumpTransaction) parsed = parsed.innerTransaction;
+    for (const op of parsed.operations ?? []) {
+      if (op.type !== "invokeHostFunction" || !op.func) continue;
+      const hf: any = op.func;
+      // stellar-sdk 17 wraps XDR unions; older builds expose switch() directly.
+      const kind: string = hf.constructor?.name ?? "";
+      let contractAddress: any;
+      let functionName: any;
+      if (typeof hf.switch === "function") {
+        if (hf.switch().name !== "hostFunctionTypeInvokeContract") continue;
+        const ic = hf.invokeContract();
+        contractAddress = ic.contractAddress();
+        functionName = ic.functionName();
+      } else if (kind === "HostFunctionInvokeContract" && hf.value) {
+        contractAddress = hf.value.contractAddress;
+        functionName = hf.value.functionName;
+      } else {
+        continue;
+      }
+      const contractId = contractIdFromScAddress(contractAddress);
+      const fn = symbolToString(functionName);
+      if (contractId && fn) out.push({ contractId, functionName: fn });
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+function contractIdFromScAddress(addr: any): string | null {
+  try {
+    if (addr && typeof addr.contractId === "function") {
+      return StrKey.encodeContract(addr.contractId());
+    }
+    const raw = addr?.contractId ?? addr?.value?.contractId;
+    const bytes = raw?.value ?? raw;
+    if (bytes instanceof Uint8Array) return StrKey.encodeContract(bytes);
+    if (addr && typeof addr.toXDR === "function") {
+      return Address.fromScAddress(xdr.ScAddress.fromXDR(addr.toXDR())).toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function symbolToString(name: any): string | null {
+  if (typeof name === "string") return name;
+  if (name instanceof Uint8Array) return Buffer.from(name).toString("utf8");
+  if (name?.bytes instanceof Uint8Array) return Buffer.from(name.bytes).toString("utf8");
+  if (typeof name?.toString === "function") {
+    const t = name.toString();
+    return t && t !== "[object Object]" ? t : null;
+  }
+  return null;
 }
