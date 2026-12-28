@@ -12,7 +12,7 @@ AI agents can now pay for APIs natively on Stellar over HTTP 402 (x402 and MPP),
 2. **Per-transaction cap**: any single payment above max_per_tx is rejected (ExceedsPerTxLimit).
 3. **Rolling window budget**: spend is tracked per time window (default 24h) on-chain, and any payment that would exceed daily_limit is rejected (ExceedsDailyLimit). The budget resets on the next window.
 4. **Emergency kill switch**: the owner can pause or resume all agent payments in one transaction (WalletPaused). The owner can still withdraw while paused.
-5. **Replay-proof HTTP 402 receipts**: each payment writes a PaymentReceipt keyed by the 32-byte SHA-256 challenge_id, so a challenge can never be paid twice (ChallengeAlreadyPaid). Paid API servers verify settlement by reading the receipt from Soroban RPC instead of trusting client headers.
+5. **Replay-proof HTTP 402 receipts**: each payment writes a PaymentReceipt keyed by the 32-byte SHA-256 challenge_id, so a challenge can never be paid twice (ChallengeAlreadyPaid). Paid API servers verify settlement on Soroban RPC instead of trusting client headers: the `X-Payment-Proof` transaction must have succeeded and, read from its envelope, must be a single call to `pay_402` on this OrbitGuard contract; its returned receipt must match the challenge id, resource, merchant, token and exact amount; the stored receipt is checked again with `get_receipt`; and the challenge is bound to the endpoint that issued it and consumed exactly once.
 
 Setup is atomic: the policy (owner, agent, token, limits) is set in the contract **constructor**, in the same transaction that deploys the contract. There is no separate initialize call that someone else could front-run.
 
@@ -35,7 +35,7 @@ Setup is atomic: the policy (owner, agent, token, limits) is set in the contract
 +-------------------------------------------------------------------+      |
 | Stellar Testnet (Protocol 30 "Bell")                              |      |
 | OrbitGuard Soroban Contract (contracts/orbit_guard/src/lib.rs)    | <----+ 6. Verify on-chain
-| - Constructor sets owner, agent, token and limits at deployment   |        get_receipt(id)
+| - Constructor sets owner, agent, token and limits at deployment   |        tx envelope + get_receipt
 | - Checks: !paused, merchant allowlist, per-tx cap, window budget  |
 | - Transfers SEP-41 token (XLM / USDC SAC) to merchant             |
 | - Stores replay-proof PaymentReceipt & emits PaymentExecuted      |
@@ -168,9 +168,9 @@ Reviewed and covered by tests in contracts/orbit_guard/src/test.rs (21 tests):
 
 - **Single token per vault**: each OrbitGuard instance enforces limits in one SEP-41 token (set in the constructor, e.g. XLM SAC or USDC SAC). Multi-token USD-normalized budgets using an oracle price guard are not implemented.
 - **Single delegated agent key**: one active agent address, rotatable by the owner via set_agent. Per-agent sub-budgets and CAP-71 delegated signers / passkeys are future work. The agent is a classic account key, not a smart-account signer.
-- **HTTP 402 transport**: the demo server implements an HTTP 402 challenge plus on-chain OrbitGuard receipt verification flow inspired by x402/MPP. It does not use the official @x402 or @stellar/mpp SDKs, payment-channel sessions, or a facilitator.
+- **HTTP 402 transport**: the demo server implements an HTTP 402 challenge plus on-chain OrbitGuard payment verification flow inspired by x402/MPP. It does not use the official @x402 or @stellar/mpp SDKs, payment-channel sessions, or a facilitator.
 - **Demo data**: the paid endpoint responses (market brief, risk score) are static sample payloads; the payment, policy checks and receipts are real Testnet transactions.
-- **Challenge store**: pending challenges are kept in memory and are single-use at the HTTP layer; on-chain replay protection is permanent per challenge_id.
+- **Challenge store**: pending challenges are kept in memory and are single-use at the HTTP layer; the challenge is re-checked and consumed synchronously right before the paid response, so concurrent requests with the same challengeId cannot both succeed. On-chain replay protection is permanent per challenge_id.
 - **Local demo keys**: the demo server holds throwaway Testnet keys for your local vault in .orbitguard/ (gitignored) and signs on your behalf. A production owner would sign with their own wallet.
 - **Testnet only / unaudited**: built and tested only on Stellar Testnet.
 
